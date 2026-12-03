@@ -1,9 +1,41 @@
 #![cfg_attr(not(any(test, feature = "std")), no_std)]
 
+//! Wire protocol shared by the ESP32 gateway and the STM32 measurement firmware.
+//!
+//! A [`RoutineCommand`] describes one supercapacitor characterization routine.
+//! The gateway serializes it into a fixed-size [`Packet`], sends it over UART,
+//! and waits for the peer to answer with [`ACK_BYTE`].
+//!
+//! # Packet layout
+//!
+//! Byte 0 is the routine tag: `1` for EIS, `2` for CV, `3` for CCCD, and `4`
+//! for CCCSD. All multi-byte fields are little-endian, and unused trailing
+//! bytes are zero. Offsets are byte ranges within the 24-byte packet:
+//!
+//! | Routine | Tag | Fields |
+//! |---------|-----|--------|
+//! | EIS     | 1   | `1..5` `min_millihz` (u32), `5..9` `max_millihz` (u32), `9..11` `points` (u16), `11..15` `vpp_uv` (u32) |
+//! | CV      | 2   | `1..3` `vpp_mv` (u16), `3..7` `offset_mv` (i32), `7..11` `scan_rate_uv_s` (u32), `11..13` `cycles` (u16) |
+//! | CCCD    | 3   | `1..5` `current_ua` (u32), `5..9` `shunt_mohm` (u32), `9..13` `max_mv` (i32), `13..17` `min_mv` (i32), `17..19` `cycles` (u16) |
+//! | CCCSD   | 4   | `1..5` `current_ua` (u32), `5..9` `shunt_mohm` (u32), `9..13` `max_mv` (i32), `13..17` `discharge_s` (u32) |
+//!
+//! The JSON representation used by the ESP32 front end is a flat, tagged
+//! object with `"test_type"` set to `"eis"`, `"cv"`, `"cccd"`, or `"cccsd"`.
+//! It is available with the `json` feature and is not used on the STM32.
+
+/// Acknowledgement byte written by the peer after accepting a packet.
 pub const ACK_BYTE: u8 = 0xA5;
+
+/// Fixed size of an encoded [`RoutineCommand`] on the wire, in bytes.
 pub const PACKET_LEN: usize = 24;
+
+/// Fixed-size wire representation of a [`RoutineCommand`].
 pub type Packet = [u8; PACKET_LEN];
 
+/// A measurement routine requested from the STM32 firmware.
+///
+/// Values use explicit integer units so that no floating-point formatting or
+/// parsing is required on either side of the link.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(
     feature = "serde",
@@ -11,34 +43,56 @@ pub type Packet = [u8; PACKET_LEN];
     serde(tag = "test_type", rename_all = "snake_case")
 )]
 pub enum RoutineCommand {
+    /// Electrochemical impedance spectroscopy sweep.
     Eis {
+        /// Lowest sweep frequency, in millihertz.
         min_millihz: u32,
+        /// Highest sweep frequency, in millihertz.
         max_millihz: u32,
+        /// Number of frequency points to measure.
         points: u16,
+        /// Peak-to-peak excitation amplitude, in microvolts.
         vpp_uv: u32,
     },
+    /// Cyclic voltammetry scan.
     Cv {
+        /// Peak-to-peak voltage span, in millivolts.
         vpp_mv: u16,
+        /// Center offset of the scan, in millivolts.
         offset_mv: i32,
+        /// Scan rate, in microvolts per second.
         scan_rate_uv_s: u32,
+        /// Number of scan cycles.
         cycles: u16,
     },
+    /// Constant-current charge/discharge cycling.
     Cccd {
+        /// Charge/discharge current, in microamps.
         current_ua: u32,
+        /// Shunt resistance used to set the current, in milliohms.
         shunt_mohm: u32,
+        /// Upper cell-voltage limit, in millivolts.
         max_mv: i32,
+        /// Lower cell-voltage limit, in millivolts.
         min_mv: i32,
+        /// Number of charge/discharge cycles.
         cycles: u16,
     },
+    /// Constant-current charge followed by self-discharge.
     Cccsd {
+        /// Charge current, in microamps.
         current_ua: u32,
+        /// Shunt resistance used to set the current, in milliohms.
         shunt_mohm: u32,
+        /// Upper cell-voltage limit, in millivolts.
         max_mv: i32,
+        /// Self-discharge observation time, in seconds.
         discharge_s: u32,
     },
 }
 
 impl RoutineCommand {
+    /// Returns the one-byte routine tag used at packet offset 0.
     pub fn tag(&self) -> u8 {
         match self {
             Self::Eis { .. } => 1,
@@ -48,6 +102,9 @@ impl RoutineCommand {
         }
     }
 
+    /// Encodes the command into a fixed-size, little-endian packet.
+    ///
+    /// Bytes beyond the fields used by the selected routine are left at zero.
     pub fn encode(&self) -> Packet {
         let mut packet = Packet::default();
         packet[0] = self.tag();
@@ -103,6 +160,11 @@ impl RoutineCommand {
         packet
     }
 
+    /// Decodes a packet received from the wire.
+    ///
+    /// Only the fields belonging to the tagged routine are read; trailing
+    /// bytes are ignored. Returns [`DecodeError::UnknownRoutine`] when the
+    /// tag is not one of `1..=4`.
     pub fn decode(bytes: Packet) -> Result<Self, DecodeError> {
         let read_u16 = |offset: usize| u16::from_le_bytes([bytes[offset], bytes[offset + 1]]);
 
@@ -155,8 +217,10 @@ impl RoutineCommand {
     }
 }
 
+/// Error returned when a wire packet cannot be decoded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DecodeError {
+    /// The packet's tag does not identify a known routine.
     UnknownRoutine(u8),
 }
 
@@ -172,10 +236,16 @@ impl core::error::Error for DecodeError {}
 
 #[cfg(feature = "json")]
 impl RoutineCommand {
+    /// Parses the flat JSON representation used by the ESP32 front end.
+    ///
+    /// The object must contain a `test_type` field matching the variant name
+    /// in snake case, plus every field of that variant.
     pub fn from_json(json: &str) -> serde_json::Result<Self> {
         serde_json::from_str(json)
     }
 
+    /// Serializes the command to the flat JSON representation used by the
+    /// ESP32 front end.
     pub fn to_json(&self) -> serde_json::Result<String> {
         serde_json::to_string(self)
     }

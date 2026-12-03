@@ -1,0 +1,7 @@
+{
+  "test_type": "cccsd",
+  "current_ua": 203,
+  "shunt_mohm": 4615000,
+  "max_mv": 2500,
+  "discharge_s": 2000
+}

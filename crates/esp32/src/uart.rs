@@ -5,7 +5,7 @@ use anyhow::Result;
 use esp_idf_svc::hal::delay::TickType;
 use esp_idf_svc::hal::gpio::{AnyIOPin, InputPin, OutputPin};
 use esp_idf_svc::hal::uart::{Uart, UartDriver, config::Config as UartConfig};
-use protocol::{ACK_BYTE, TestCommand};
+use protocol::{ACK_BYTE, PACKET_LEN, RoutineCommand};
 
 const ACK_TIMEOUT_MS: u64 = 250;
 
@@ -26,7 +26,7 @@ pub fn open(
     )?)
 }
 
-pub fn forward(uart: &Mutex<UartDriver<'static>>, cmd: &TestCommand) -> bool {
+pub fn forward(uart: &Mutex<UartDriver<'static>>, cmd: &RoutineCommand) -> bool {
     let Ok(uart) = uart.lock() else {
         return false;
     };
@@ -36,7 +36,7 @@ pub fn forward(uart: &Mutex<UartDriver<'static>>, cmd: &TestCommand) -> bool {
         return false;
     }
 
-    if !matches!(uart.write(&cmd.encode()), Ok(8)) {
+    if !matches!(uart.write(&cmd.encode()), Ok(PACKET_LEN)) {
         return false;
     }
 

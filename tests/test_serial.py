@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """HIL test for the ESP32 serial JSON REPL.
 
-Loads one test object per tests/test_obj*.json file, prints which object and
-payload it is sending (like the legacy C++ suite), and checks the JSON status
+Loads one test object per tests/test_obj*.json file, prints which routine and
+parameters it is sending (like the legacy C++ suite), and checks the JSON status
 lines printed back by the firmware. Two negative cases are also sent:
 malformed JSON and an over-long line.
 
@@ -199,6 +199,32 @@ def find_test_objs(tests_dir: Path) -> list[Path]:
     return sorted(path for path in tests_dir.glob("test_obj*.json") if path.is_file())
 
 
+def describe_case(obj: dict) -> str:
+    """Short human-readable summary of a routine command."""
+    kind = str(obj.get("test_type", "?")).lower()
+    if kind == "eis":
+        return (
+            f"EIS · {obj.get('min_millihz')}–{obj.get('max_millihz')} mHz · "
+            f"{obj.get('points')} points · {obj.get('vpp_uv')} µVpp"
+        )
+    if kind == "cv":
+        return (
+            f"CV · {obj.get('vpp_mv')} mVpp · {obj.get('scan_rate_uv_s')} µV/s · "
+            f"{obj.get('cycles')} cycles"
+        )
+    if kind == "cccd":
+        return (
+            f"CCCD · {obj.get('current_ua')} µA · {obj.get('shunt_mohm')} mΩ · "
+            f"{obj.get('cycles')} cycles"
+        )
+    if kind == "cccsd":
+        return (
+            f"CCCSD · {obj.get('current_ua')} µA · {obj.get('shunt_mohm')} mΩ · "
+            f"{obj.get('discharge_s')} s"
+        )
+    return kind.upper()
+
+
 def load_cases(tests_dir: Path) -> list[Case]:
     repo_root = tests_dir.parent
     cases = []
@@ -210,12 +236,10 @@ def load_cases(tests_dir: Path) -> list[Case]:
             print(err(f"[!] Warning: skipping {path}: {error}"), file=sys.stderr)
             continue
 
-        model = obj.get("cap_model", "?")
-        pretty_label = f"{model} / {str(obj.get('test_type', '?')).upper()}"
         cases.append(
             Case(
                 name=path.stem,
-                label=pretty_label,
+                label=describe_case(obj),
                 source=str(path.relative_to(repo_root)),
                 payload=json.dumps(obj, separators=(",", ":")),
                 pretty=json.dumps(obj, indent=2),

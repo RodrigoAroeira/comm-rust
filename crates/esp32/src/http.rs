@@ -5,7 +5,7 @@ use esp_idf_svc::hal::uart::UartDriver;
 use esp_idf_svc::http::Method;
 use esp_idf_svc::http::server::{Configuration as ServerConfig, EspHttpServer};
 use esp_idf_svc::io::{Read, Write};
-use protocol::TestCommand;
+use protocol::RoutineCommand;
 
 use crate::uart;
 
@@ -33,7 +33,7 @@ pub fn start(shared: Arc<Mutex<UartDriver<'static>>>) -> anyhow::Result<EspHttpS
 
         let ok = std::str::from_utf8(&body)
             .ok()
-            .and_then(|text| TestCommand::from_json(text).ok())
+            .and_then(|text| RoutineCommand::from_json(text).ok())
             .map(|cmd| uart::forward(&shared, &cmd))
             .unwrap_or(false);
 

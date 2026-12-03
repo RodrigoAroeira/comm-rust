@@ -72,7 +72,7 @@ smoke: ## One POST against a running gateway
 	curl -sS -m 5 -w '\n%{http_code}  %{time_total}s\n' \
 	  -X POST http://$(ESP_IP)/api/run-test \
 	  -H 'Content-Type: application/json' \
-	  -d '{"test_type":"esr","cap_model":"A100F","pulse_ma":10000,"pulse_ms":1425}'
+	  -d '{"test_type":"cv","vpp_mv":5000,"offset_mv":2500,"scan_rate_uv_s":15000,"cycles":3}'
 
 serial: ## HIL test for the serial JSON REPL (close espflash monitor first)
 	$(PYTHON) tests/test_serial.py --port $(PORT)
@@ -82,10 +82,10 @@ hil: ## On-hardware suite (needs tests/run_all from the port)
 	ESP_IP=$(ESP_IP) tests/run_all
 
 test: ## Host tests for the shared protocol crate
-	cargo test -p protocol
+	cargo test -p protocol --all-features
 
 lint: ## Clippy on the host-testable crate only
-	cargo clippy -p protocol --all-targets
+	cargo clippy -p protocol --all-targets --all-features
 
 fmt: ## Format the workspace
 	cargo fmt --all

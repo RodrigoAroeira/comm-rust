@@ -1,6 +1,7 @@
 {
-  "test_type": "esr",
-  "cap_model": "A100F",
-  "pulse_ma": 10000,
-  "pulse_ms": 1425
+  "test_type": "eis",
+  "min_millihz": 1000,
+  "max_millihz": 1000000,
+  "points": 10,
+  "vpp_uv": 100000
 }

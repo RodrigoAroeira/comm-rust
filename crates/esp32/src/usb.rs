@@ -8,7 +8,7 @@
 //! Paste one command per line, e.g.
 //!
 //! ```text
-//! {"test_type":"esr","cap_model":"A100F","pulse_ma":10000,"pulse_ms":1425}
+//! {"test_type":"cv","vpp_mv":5000,"offset_mv":2500,"scan_rate_uv_s":15000,"cycles":3}
 //! ```
 //!
 //! The gateway answers with the same JSON status object as the HTTP endpoint.
@@ -24,7 +24,7 @@ use anyhow::Result;
 use esp_idf_svc::hal::uart::UartDriver;
 #[cfg(all(feature = "native-usb", esp32s3))]
 use esp_idf_svc::hal::usb_serial::UsbSerialDriver;
-use protocol::TestCommand;
+use protocol::RoutineCommand;
 
 use crate::uart;
 
@@ -123,7 +123,7 @@ fn handle_line(shared: &Arc<Mutex<UartDriver<'static>>>, line: &[u8]) {
 
     let status = std::str::from_utf8(line)
         .ok()
-        .and_then(|text| TestCommand::from_json(text.trim()).ok())
+        .and_then(|text| RoutineCommand::from_json(text.trim()).ok())
         .map(|cmd| {
             if uart::forward(shared, &cmd) {
                 "FORWARD_SUCCESS"
